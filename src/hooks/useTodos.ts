@@ -1,76 +1,118 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { loadFromStorage, saveToStorage } from "@/lib/storage";
+import {
+  checkApiHealth,
+  clearCompletedApi,
+  createTodo,
+  deleteTodoApi,
+  fetchTodos,
+  updateTodoApi,
+} from "@/lib/api";
 import type { Todo, TodoInput } from "@/types/todo";
-
-const STORAGE_KEY = "todolist-todos";
-
-function createTodo(input: TodoInput): Todo {
-  return {
-    id: crypto.randomUUID(),
-    title: input.title.trim(),
-    completed: false,
-    priority: input.priority,
-    dueDate: input.dueDate,
-    createdAt: Date.now(),
-  };
-}
 
 export function useTodos() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const [apiOnline, setApiOnline] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setTodos(loadFromStorage<Todo[]>(STORAGE_KEY, []));
-    setHydrated(true);
+  const refresh = useCallback(async () => {
+    const online = await checkApiHealth();
+    setApiOnline(online);
+    if (!online) {
+      setError("无法连接后端 API，请先启动 todolist-api（端口 4000）");
+      setTodos([]);
+      return;
+    }
+    setError(null);
+    const data = await fetchTodos();
+    setTodos(data);
   }, []);
 
   useEffect(() => {
-    if (!hydrated) return;
-    saveToStorage(STORAGE_KEY, todos);
-  }, [todos, hydrated]);
+    refresh()
+      .catch(() => setError("加载待办失败"))
+      .finally(() => setHydrated(true));
+  }, [refresh]);
 
-  const addTodo = useCallback((input: TodoInput) => {
-    const title = input.title.trim();
-    if (!title) return false;
-    setTodos((prev) => [createTodo({ ...input, title }), ...prev]);
-    return true;
-  }, []);
-
-  const toggleTodo = useCallback((id: string) => {
-    setTodos((prev) =>
-      prev.map((t) =>
-        t.id === id ? { ...t, completed: !t.completed } : t,
-      ),
-    );
-  }, []);
-
-  const updateTodo = useCallback(
-    (id: string, updates: Partial<Pick<Todo, "title" | "priority" | "dueDate">>) => {
-      setTodos((prev) =>
-        prev.map((t) => {
-          if (t.id !== id) return t;
-          const title = updates.title?.trim() ?? t.title;
-          if (!title) return t;
-          return { ...t, ...updates, title };
-        }),
-      );
+  const addTodo = useCallback(
+    async (input: TodoInput) => {
+      const title = input.title.trim();
+      if (!title) return false;
+      try {
+        const todo = await createTodo({ ...input, title });
+        setTodos((prev) => [todo, ...prev]);
+        setError(null);
+        return true;
+      } catch {
+        setError("添加失败");
+        return false;
+      }
     },
     [],
   );
 
-  const deleteTodo = useCallback((id: string) => {
-    setTodos((prev) => prev.filter((t) => t.id !== id));
+  const toggleTodo = useCallback(async (id: string) => {
+    const current = todos.find((t) => t.id === id);
+    if (!current) return;
+    try {
+      const updated = await updateTodoApi(id, {
+        completed: !current.completed,
+      });
+      setTodos((prev) =>
+        prev.map((t) => (t.id === id ? updated : t)),
+      );
+      setError(null);
+    } catch {
+      setError("更新失败");
+    }
+  }, [todos]);
+
+  const updateTodo = useCallback(
+    async (
+      id: string,
+      updates: Partial<Pick<Todo, "title" | "priority" | "dueDate">>,
+    ) => {
+      try {
+        const updated = await updateTodoApi(id, updates);
+        setTodos((prev) =>
+          prev.map((t) => (t.id === id ? updated : t)),
+        );
+        setError(null);
+      } catch {
+        setError("保存失败");
+      }
+    },
+    [],
+  );
+
+  const deleteTodo = useCallback(async (id: string) => {
+    try {
+      await deleteTodoApi(id);
+      setTodos((prev) => prev.filter((t) => t.id !== id));
+      setError(null);
+    } catch {
+      setError("删除失败");
+    }
   }, []);
 
-  const clearCompleted = useCallback(() => {
-    setTodos((prev) => prev.filter((t) => !t.completed));
+  const clearCompleted = useCallback(async () => {
+    try {
+      await clearCompletedApi();
+      setTodos((prev) => prev.filter((t) => !t.completed));
+      setError(null);
+    } catch {
+      setError("清除失败");
+    }
   }, []);
 
   return {
     todos,
     hydrated,
+    apiOnline,
+    error,
+    refresh,
     addTodo,
     toggleTodo,
     updateTodo,

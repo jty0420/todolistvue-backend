@@ -15,6 +15,8 @@ export function TodoApp() {
   const {
     todos,
     hydrated,
+    apiOnline,
+    error,
     addTodo,
     toggleTodo,
     updateTodo,
@@ -67,8 +69,17 @@ export function TodoApp() {
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
 
+      {error && (
+        <div
+          role="alert"
+          className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          {error}
+        </div>
+      )}
+
       <section className="space-y-6">
-        <TodoForm onAdd={addTodo} />
+        <TodoForm onAdd={addTodo} disabled={!apiOnline} />
         <FilterBar
           filter={filter}
           onFilterChange={setFilter}
@@ -95,7 +106,12 @@ export function TodoApp() {
       </section>
 
       <footer className="mt-12 text-center text-xs text-zinc-400 dark:text-zinc-600">
-        数据保存在本地浏览器 · 双击任务可编辑
+        <span
+          className={`mr-2 inline-block h-1.5 w-1.5 rounded-full ${
+            apiOnline ? "bg-emerald-500" : "bg-rose-500"
+          }`}
+        />
+        {apiOnline ? "已连接后端 API" : "后端未连接"} · 双击任务可编辑
       </footer>
     </div>
   );
